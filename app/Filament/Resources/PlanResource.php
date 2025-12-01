@@ -7,15 +7,14 @@ use App\Models\Plan;
 use App\Models\PlanType;
 use Filament\Forms;
 use Filament\Forms\Form;
-use Filament\Resources\Resource;
-use Filament\Tables;
-use Filament\Tables\Table;
-use Filament\Tables\Columns\TextColumn;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\FileUpload;
+use Filament\Resources\Resource;
+use Filament\Tables;
+use Filament\Tables\Table;
 use Illuminate\Support\Str;
 
 class PlanResource extends Resource
@@ -38,18 +37,30 @@ class PlanResource extends Resource
                         Select::make('plan_type_id')
                             ->label('Plan Type')
                             ->options(PlanType::all()->pluck('name', 'id'))
+                            ->reactive()
+                            ->afterStateUpdated(function ($state, callable $set) {
+                                $planType = PlanType::find($state);
+                                if ($planType) {
+                                    $set('plan_type', $planType->slug);
+                                }
+                            })
                             ->required(),
+
+                        TextInput::make('plan_type')
+                            ->label('Plan Type Slug')
+                            ->disabled()
+                            ->dehydrated(),
 
                         TextInput::make('title')
                             ->required()
                             ->maxLength(100)
                             ->live(onBlur: true)
                             ->afterStateUpdated(function ($state, callable $set) {
-                                if (! empty($state)) {
+                                if (!empty($state)) {
                                     $slug = Str::slug($state);
                                     $set('slug', $slug);
-                                    $set('meta_slug', $slug); // auto-copy to meta_slug
-                                    $set('meta_title', $state); // auto-copy to meta_title
+                                    $set('meta_slug', $slug);
+                                    $set('meta_title', $state);
                                 }
                             }),
 
@@ -83,7 +94,25 @@ class PlanResource extends Resource
                             ->directory('plans')
                             ->image()
                             ->visibility('public')
-                            ->maxSize(2048),
+                            ->maxSize(2048)
+                            ->getUploadedFileNameForStorageUsing(function ($file, $get) {
+                                $slug = $get('slug') ?? 'plan';
+                                $extension = $file->getClientOriginalExtension();
+                                return $slug . '.' . $extension;
+                            }),
+
+                        FileUpload::make('featured_image')
+                            ->label('Plan Featured Image')
+                            ->disk('public')
+                            ->directory('plans')
+                            ->image()
+                            ->visibility('public')
+                            ->maxSize(2048)
+                            ->getUploadedFileNameForStorageUsing(function ($file, $get) {
+                                $slug = $get('slug') ?? 'plan';
+                                $extension = $file->getClientOriginalExtension();
+                                return $slug . '-featured.' . $extension;
+                            }),
                     ])
                     ->columns(2),
 
@@ -102,38 +131,48 @@ class PlanResource extends Resource
                             ->options([
                                 'day' => 'Day',
                                 'week' => 'Week',
-                                'month' => 'Month',
+                                'mo' => 'Month',
                                 'year' => 'Year',
                             ])
                             ->default('month')
                             ->required(),
 
                         TextInput::make('duration_value')
-                            ->numeric()
-                            ->label('Duration Value'),
+                            ->label('Duration Value (comma-separated)')
+                            ->helperText('Example: 1,2,3')
+                            ->required(),
                     ])
                     ->columns(2),
 
                 Section::make('Features')
-                    ->schema([
-                        Repeater::make('features')
-                            ->label('Plan Features')
-                            ->schema([
-                                FileUpload::make('icon_url')
-                                    ->label('Feature Icon')
-                                    ->disk('public')
-                                    ->directory('features')
-                                    ->image()
-                                    ->visibility('public')
-                                    ->maxSize(2048),
+    ->schema([
+        Repeater::make('features')
+            ->label('Plan Features')
+            ->schema([
+                FileUpload::make('icon_url')
+                    ->label('Feature Icon')
+                    ->disk('public')
+                    ->directory('features')
+                    ->image()
+                    ->imagePreviewHeight(50) // ↓ smaller icon preview
+                    ->visibility('public')
+                    ->maxSize(2048)
+                    ->getUploadedFileNameForStorageUsing(function ($file, $get) {
+                        $featureText = $get('text') ?? 'feature';
+                        $slug = Str::slug($featureText);
+                        $extension = $file->getClientOriginalExtension();
+                        return $slug . '.' . $extension;
+                    }),
 
-                                TextInput::make('text')
-                                    ->label('Feature Text'),
-                            ])
-                            ->collapsible()
-                            ->columns(2)
-                            ->nullable(),
-                    ]),
+                TextInput::make('text')
+                    ->label('Feature Text')
+                    ->required(),
+            ])
+            ->collapsible()
+            ->columns(2)
+            ->nullable(),
+    ]),
+
 
                 Section::make('Status & Order')
                     ->schema([
@@ -157,16 +196,17 @@ class PlanResource extends Resource
     {
         return $table
             ->columns([
-                TextColumn::make('title')->sortable()->searchable(),
-                TextColumn::make('slug')->label('Slug')->sortable()->searchable(),
-                TextColumn::make('planType.name')->label('Plan Type')->sortable()->searchable(),
-                TextColumn::make('price')->money(fn ($record) => $record->currency),
-                TextColumn::make('duration_value')
+                Tables\Columns\TextColumn::make('title')->sortable()->searchable(),
+                Tables\Columns\TextColumn::make('slug')->label('Slug')->sortable()->searchable(),
+                Tables\Columns\TextColumn::make('planType.name')->label('Plan Type')->sortable()->searchable(),
+                Tables\Columns\TextColumn::make('plan_type')->label('Plan Type Slug')->sortable()->searchable(),
+                Tables\Columns\TextColumn::make('price')->money(fn($record) => $record->currency),
+                Tables\Columns\TextColumn::make('duration_value')
                     ->label('Duration')
-                    ->formatStateUsing(fn ($state, $record) => $state . ' ' . $record->duration_type),
-                TextColumn::make('meta_title')->label('Meta Title')->sortable()->searchable(),
-                TextColumn::make('meta_slug')->label('Meta Slug')->sortable()->searchable(),
-                TextColumn::make('status')->badge(),
+                    ->formatStateUsing(fn($state, $record) => $state . ' ' . $record->duration_type),
+                Tables\Columns\TextColumn::make('meta_title')->label('Meta Title')->sortable()->searchable(),
+                Tables\Columns\TextColumn::make('meta_slug')->label('Meta Slug')->sortable()->searchable(),
+                Tables\Columns\TextColumn::make('status')->badge(),
             ])
             ->defaultSort('order');
     }

@@ -14,7 +14,7 @@ class Plan extends Model
     protected $fillable = [
         'bq_id',
         'plan_type_id',
-        'plan_type',
+        'plan_type', // slug of the plan type
         'title',
         'slug',
         'sub_title',
@@ -27,6 +27,7 @@ class Plan extends Model
         'status',
         'order',
         'image_url',
+        'featured_image',
         'meta_title',
         'meta_slug',
         'meta_description',
@@ -35,11 +36,18 @@ class Plan extends Model
     protected $casts = [
         'features' => 'array',
         'price' => 'decimal:2',
+        'duration_value' => 'string', // store as comma-separated string
     ];
 
     public function planType()
     {
         return $this->belongsTo(PlanType::class, 'plan_type_id');
+    }
+
+    // Accessor for plan_type slug
+    public function getPlanTypeSlugAttribute()
+    {
+        return $this->planType?->slug ?? $this->plan_type;
     }
 
     public function getFeaturesListAttribute()

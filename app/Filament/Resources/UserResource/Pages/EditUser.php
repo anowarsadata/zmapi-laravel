@@ -5,6 +5,9 @@ namespace App\Filament\Resources\UserResource\Pages;
 use App\Filament\Resources\UserResource;
 use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Form;
 use Spatie\Permission\Models\Role;
 
 class EditUser extends EditRecord
@@ -18,36 +21,58 @@ class EditUser extends EditRecord
         ];
     }
 
-    /**
-     * Mutate data before saving
-     */
+    public function form(Form $form): Form
+    {
+        $statusOptions = [
+            0 => 'In-active',
+            1 => 'Active',
+        ];
+
+        return $form
+            ->schema([
+                TextInput::make('name')->required(),
+                TextInput::make('email')->required()->email(),
+                Select::make('roles')
+                    ->label('User Role')
+                    ->relationship('roles', 'name')
+                    ->multiple(false)   // Important: single select only
+                    ->searchable()
+                    ->preload()
+                    ->required()
+                    ->native(false),
+                Select::make('status')
+                    ->label('Status')
+                    ->options($statusOptions)
+                    ->required()
+                    ->native(false),
+            ]);
+    }
+
     protected function mutateFormDataBeforeSave(array $data): array
     {
-        // Roles are handled separately, so remove from $data
+        // If roles is array, pick first value (just to be safe)
         if (isset($data['roles']) && is_array($data['roles'])) {
-            $data['roles'] = $data['roles'][0]; // keep first if multiple
+            $data['roles'] = $data['roles'][0];
         }
-
-        unset($data['roles']);
-
+        unset($data['roles']); // We handle roles separately below
         return $data;
     }
 
-    /**
-     * Handle roles after save
-     */
     protected function afterSave(): void
     {
+        // Get roles from form state, or null if not present (unchanged)
         $roles = $this->form->getState()['roles'] ?? null;
 
         if ($roles === null) {
-            // If no change, keep current roles
+            // Role was not changed - keep current roles synced to avoid errors
             $currentRoles = $this->record->roles->pluck('name')->toArray();
             $this->record->syncRoles($currentRoles);
             return;
         }
 
+        // Normalize $roles to single role id
         $roleId = is_array($roles) ? $roles[0] : $roles;
+
         $role = Role::find($roleId);
 
         if ($role) {
